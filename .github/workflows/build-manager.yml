@@ -179,7 +179,7 @@ jobs:
       - name: Build with Gradle
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            ./gradlew clean assembleRelease -PIS_PR_BUILD=true
+            ./gradlew clean assembleRelease
           else
             ./gradlew clean assembleRelease
           fi
