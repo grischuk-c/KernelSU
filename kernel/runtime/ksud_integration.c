@@ -656,9 +656,7 @@ void ksu_stop_input_hook_runtime(void)
 
 static ksu_sys_fn_t __init ksu_resolve_syscall_callthru(ksu_sys_fn_t orig)
 {
-    return static_branch_unlikely(&ksu_rkp_key) ?
-               (ksu_sys_fn_t)ksu_rkp_get_stub((void *)orig) :
-               orig;
+    return static_branch_unlikely(&ksu_rkp_key) ? (ksu_sys_fn_t)ksu_rkp_get_stub((void *)orig) : orig;
 }
 
 // ksud: module support
