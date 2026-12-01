@@ -29,6 +29,7 @@
 #include "selinux/selinux.h"
 #include "hook/syscall_hook.h"
 #include "hook/syscall_event_bridge.h"
+#include "compat/jailbreak.h"
 
 // clang-format off
 static const char KERNEL_SU_RC[] =
@@ -562,19 +563,23 @@ void ksu_execveat_hook_ksud(const struct pt_regs *regs)
     ksu_execve_hook_ksud_common(filename_user, argv_user);
 }
 
-static long (*orig_sys_read)(const struct pt_regs *regs);
-static long ksu_sys_read(const struct pt_regs *regs)
+typedef long (*ksu_sys_fn_t)(const struct pt_regs *regs);
+
+static ksu_sys_fn_t orig_sys_read;
+static ksu_sys_fn_t callthru_sys_read;
+static long __nocfi ksu_sys_read(const struct pt_regs *regs)
 {
     unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
     char __user **buf_ptr = (char __user **)&PT_REGS_PARM2(regs);
     size_t *count_ptr = (size_t *)&PT_REGS_PARM3(regs);
 
     ksu_handle_sys_read(fd, buf_ptr, count_ptr);
-    return orig_sys_read(regs);
+    return callthru_sys_read(regs);
 }
 
-static long (*orig_sys_fstat)(const struct pt_regs *regs);
-static long ksu_sys_fstat(const struct pt_regs *regs)
+static ksu_sys_fn_t orig_sys_fstat;
+static ksu_sys_fn_t callthru_sys_fstat;
+static long __nocfi ksu_sys_fstat(const struct pt_regs *regs)
 {
     unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
     void __user *statbuf = (void __user *)PT_REGS_PARM2(regs);
@@ -591,7 +596,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
         fput(file);
     }
 
-    ret = orig_sys_fstat(regs);
+    ret = callthru_sys_fstat(regs);
 
     if (is_rc) {
         void __user *st_size_ptr = statbuf + offsetof(struct stat, st_size);
@@ -649,13 +654,23 @@ void ksu_stop_input_hook_runtime(void)
     pr_info("unregister input kprobe: %d!\n", ret);
 }
 
+static ksu_sys_fn_t __init ksu_resolve_syscall_callthru(ksu_sys_fn_t orig)
+{
+    return static_branch_unlikely(&ksu_rkp_key) ?
+               (ksu_sys_fn_t)ksu_rkp_get_stub((void *)orig) :
+               orig;
+}
+
 // ksud: module support
 void __init ksu_ksud_init()
 {
     int ret;
 
     ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
+    callthru_sys_read = ksu_resolve_syscall_callthru(orig_sys_read);
+
     ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
+    callthru_sys_fstat = ksu_resolve_syscall_callthru(orig_sys_fstat);
 
     ret = register_kprobe(&input_event_kp);
     pr_info("ksud: input_event_kp: %d\n", ret);
